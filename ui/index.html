@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title></title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 data-i18n="app_title"></h1>
+  </header>
+
+  <main>
+    <!-- Screen 1: question and answer -->
+    <section id="screen-ask" class="screen">
+      <h2 data-i18n="ask_title"></h2>
+      <label class="field">
+        <span data-i18n="question_label"></span>
+        <input id="question" type="text" data-i18n-placeholder="question_placeholder">
+      </label>
+      <label class="field">
+        <span data-i18n="answer_label"></span>
+        <textarea id="answer" rows="3" data-i18n-placeholder="answer_placeholder"></textarea>
+      </label>
+      <p class="note" data-i18n="privacy_note"></p>
+      <fieldset class="field">
+        <legend data-i18n="style_label"></legend>
+        <div id="styles" class="chips"></div>
+      </fieldset>
+      <div class="actions">
+        <button id="btn-write" class="primary" data-i18n="write_button"></button>
+      </div>
+    </section>
+
+    <!-- Screen 2: the script -->
+    <section id="screen-script" class="screen" hidden>
+      <h2 data-i18n="script_title"></h2>
+      <p class="note" data-i18n="sample_note"></p>
+      <label class="field">
+        <span data-i18n="field_question"></span>
+        <textarea id="f-question" rows="1"></textarea>
+      </label>
+      <label class="field">
+        <span data-i18n="field_acknowledge"></span>
+        <textarea id="f-acknowledge" rows="2"></textarea>
+      </label>
+      <label class="field">
+        <span data-i18n="field_idea"></span>
+        <textarea id="f-idea" rows="3"></textarea>
+      </label>
+      <label class="field">
+        <span data-i18n="field_invitation"></span>
+        <textarea id="f-invitation" rows="2"></textarea>
+      </label>
+      <div class="actions">
+        <button id="btn-next" class="primary" data-i18n="next"></button>
+        <button id="btn-another" class="secondary" data-i18n="another_version"></button>
+        <button id="btn-back-ask" class="secondary" data-i18n="back"></button>
+      </div>
+    </section>
+
+    <!-- Screen 3: background, preview, create -->
+    <section id="screen-make" class="screen" hidden>
+      <div class="make">
+        <div class="make-side">
+          <h2 data-i18n="make_title"></h2>
+          <p class="label" data-i18n="background_label"></p>
+          <div id="backgrounds" class="bg-list"></div>
+          <div class="actions column">
+            <button id="btn-create" class="primary big" data-i18n="create_video"></button>
+            <button id="btn-back-script" class="secondary" data-i18n="back"></button>
+          </div>
+        </div>
+        <div class="preview-wrap">
+          <canvas id="preview" width="1080" height="1920"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

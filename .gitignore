@@ -1,0 +1,22 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Build output
+build/
+dist/
+
+# Generated and private files
+output/
+assets/voice/*.wav
+assets/voice/*.ogg
+transcription.md
+assets/photos/
+assets/character_photos/
+assets/voice_recordings/

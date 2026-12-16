@@ -62,8 +62,7 @@ prompts/             voice_guide.md (her style, sent with every request), exampl
 docs/                voice_analysis.md (full analysis of her recordings; reference only, never sent to Gemini)
 theme.json           colors and fonts
 settings.json        model names and other non-secret settings (committed)
-.env                 GEMINI_API_KEY (never committed; copy from .env.example)
-.env.example         empty template for .env (committed)
+.env                 GEMINI_API_KEY=... (never committed; created by hand)
 demo/                one finished example that works offline
 output/
 ```
@@ -166,7 +165,7 @@ Automatic posting, accounts, login, scheduling, analytics, AI video generation, 
 
 ## Secrets
 - Secrets go only in `.env`, read with python-dotenv. Never in code, settings.json, logs, error messages or the UI.
-- `.env` is in `.gitignore`. Commit only `.env.example`, with empty values.
+- `.env` is in `.gitignore` and is never committed. It holds one line: `GEMINI_API_KEY=...`
 - The PyInstaller build never bundles `.env`. On her laptop, `.env` sits next to the app's .exe and is created by hand during setup.
 - If the key is missing, the app still works with the offline script and tells her simply that AI writing is off.
 - Restrict the Gemini key in Google Cloud to the Gemini API only.

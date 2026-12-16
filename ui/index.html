@@ -36,7 +36,7 @@
     <!-- Screen 2: the script -->
     <section id="screen-script" class="screen" hidden>
       <h2 data-i18n="script_title"></h2>
-      <p class="note" data-i18n="sample_note"></p>
+      <p id="script-note" class="note"></p>
       <label class="field">
         <span data-i18n="field_question"></span>
         <textarea id="f-question" rows="1"></textarea>
@@ -57,6 +57,16 @@
         <button id="btn-next" class="primary" data-i18n="next"></button>
         <button id="btn-another" class="secondary" data-i18n="another_version"></button>
         <button id="btn-back-ask" class="secondary" data-i18n="back"></button>
+      </div>
+    </section>
+
+    <!-- Shown instead of a script when the question sounds like real danger -->
+    <section id="screen-crisis" class="screen" hidden>
+      <h2 data-i18n="crisis_title"></h2>
+      <p class="message" data-i18n="crisis_text"></p>
+      <p class="message" data-i18n="crisis_help"></p>
+      <div class="actions">
+        <button id="btn-crisis-back" class="primary" data-i18n="back"></button>
       </div>
     </section>
 

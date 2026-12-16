@@ -8,6 +8,8 @@ from pathlib import Path
 import webview
 from dotenv import load_dotenv
 
+from script_writer import make_writer
+
 FROZEN = getattr(sys, "frozen", False)
 # APP_DIR: where the .exe (or main.py) lives. .env is read from here, never bundled.
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
@@ -18,6 +20,10 @@ IMAGE_FOLDERS = ("character", "poses", "backgrounds")
 STYLES = ("story", "question", "tip", "softer", "shorter")
 
 load_dotenv(APP_DIR / ".env")
+
+# Her draft lives in her own app-data folder, so closing the window loses nothing.
+DATA_DIR = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "AskMe"
+DRAFT_FILE = DATA_DIR / "draft.json"
 
 
 def read_json(path):
@@ -30,6 +36,31 @@ def image_names(folder):
 
 class Api:
     """Every public method here can be called from JS as window.pywebview.api.<name>."""
+
+    def __init__(self):
+        self._writer = make_writer(RES_DIR)
+
+    def write_script(self, question, answer, style, previous=None):
+        """Runs in pywebview's worker thread, so the window never freezes."""
+        try:
+            return self._writer.write_script(question, answer, style, previous)
+        except Exception as err:  # never leave her without a script
+            print("write_script failed:", type(err).__name__)
+            script = self._writer.offline_script(question or "", answer or "", style if style in STYLES else "tip")
+            return {"status": "ok", "script": script, "source": "offline", "note": "offline", "problems": []}
+
+    def load_draft(self):
+        try:
+            return json.loads(DRAFT_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def save_draft(self, draft):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = DRAFT_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(DRAFT_FILE)
+        return True
 
     def get_startup(self):
         return {

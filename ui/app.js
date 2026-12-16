@@ -9,19 +9,21 @@ const FIELDS = ["question", "acknowledge", "idea", "invitation"];
 const state = {
   strings: {},
   theme: {},
-  versions: [],
-  versionIndex: 0,
   styles: [],
   style: "tip",
   backgrounds: [],
   background: null,
   poses: [],
   script: null,
+  note: "",
+  screen: "ask",
 };
 
 const imageCache = new Map();
 let drawToken = 0;
 let toastTimer = null;
+let saveTimer = null;
+let busy = false;
 
 const $ = (sel) => document.querySelector(sel);
 const t = (key) => state.strings[key] ?? key;
@@ -33,7 +35,6 @@ async function start() {
     const data = await window.pywebview.api.get_startup();
     state.strings = data.strings;
     state.theme = data.theme;
-    state.versions = data.sample_versions;
     state.styles = data.styles;
     state.backgrounds = data.backgrounds;
     state.background = data.backgrounds.includes("bg_room") ? "bg_room" : data.backgrounds[0];
@@ -43,6 +44,7 @@ async function start() {
     buildStyleButtons();
     buildBackgroundButtons();
     bindEvents();
+    await restoreDraft();
   } catch (err) {
     console.error(err);
     showToast(t("load_error"));
@@ -81,6 +83,7 @@ function buildStyleButtons() {
       state.style = style;
       box.querySelectorAll(".chip").forEach((b) =>
         b.setAttribute("aria-pressed", String(b.dataset.style === style)));
+      scheduleSave();
     });
     box.appendChild(btn);
   }
@@ -104,6 +107,7 @@ async function buildBackgroundButtons() {
       box.querySelectorAll(".bg-option").forEach((b) =>
         b.setAttribute("aria-pressed", String(b.dataset.bg === name)));
       drawPreview();
+      scheduleSave();
     });
     box.appendChild(btn);
     loadImage(`backgrounds/${name}`).then((im) => { img.src = im.src; }).catch(console.error);
@@ -121,45 +125,138 @@ function bindEvents() {
   $("#btn-back-ask").addEventListener("click", () => showScreen("ask"));
   $("#btn-back-script").addEventListener("click", () => showScreen("script"));
   $("#btn-create").addEventListener("click", () => showToast(t("coming_soon")));
+  $("#btn-crisis-back").addEventListener("click", () => showScreen("ask"));
+  document.querySelectorAll("input, textarea").forEach((el) =>
+    el.addEventListener("input", scheduleSave));
 }
 
 // --- flow ----------------------------------------------------------------
 
 function showScreen(name) {
-  for (const id of ["ask", "script", "make"]) {
+  for (const id of ["ask", "script", "crisis", "make"]) {
     $(`#screen-${id}`).hidden = id !== name;
   }
   $("main").scrollTop = 0;
+  state.screen = name;
+  scheduleSave();
 }
 
-function writeScript() {
+async function writeScript() {
   const question = $("#question").value.trim();
+  const answer = $("#answer").value.trim();
   if (!question) {
     showToast(t("need_question"));
     $("#question").focus();
     return;
   }
-  // Step 1: sample script only. Step 2 replaces this with the real writer.
-  state.versionIndex = 0;
-  loadVersion(question);
-  showScreen("script");
+  if (!answer) {
+    showToast(t("need_answer"));
+    $("#answer").focus();
+    return;
+  }
+  const result = await askForScript(question, answer, null);
+  if (result) showScreen(result.status === "crisis" ? "crisis" : "script");
 }
 
-function anotherVersion() {
-  const question = $("#f-question").value.trim();
-  state.versionIndex = (state.versionIndex + 1) % state.versions.length;
-  loadVersion(question);
+async function anotherVersion() {
+  readScriptFields();
+  const question = $("#question").value.trim();
+  const answer = $("#answer").value.trim();
+  const result = await askForScript(question, answer, state.script);
+  if (result && result.status === "crisis") showScreen("crisis");
 }
 
-function loadVersion(question) {
-  const version = { ...state.versions[state.versionIndex] };
-  if (question) version.question = question;
-  state.script = version;
-  for (const f of FIELDS) $(`#f-${f}`).value = version[f] ?? "";
+// Python runs this in a worker thread; we only show a waiting state here.
+async function askForScript(question, answer, previous) {
+  if (busy) return null;
+  setBusy(true);
+  try {
+    const result = await window.pywebview.api.write_script(question, answer, state.style, previous);
+    if (result.status === "ok") showScript(result);
+    return result;
+  } catch (err) {
+    console.error(err);
+    showToast(t("load_error"));
+    return null;
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(on) {
+  busy = on;
+  for (const id of ["#btn-write", "#btn-another"]) {
+    const btn = $(id);
+    btn.disabled = on;
+    btn.textContent = on ? t("writing") : t(btn.dataset.i18n);
+  }
+}
+
+function showScript(result) {
+  state.script = { ...result.script };
+  state.note = result.note || (result.source === "mock" ? "mock" : "ai");
+  for (const f of FIELDS) $(`#f-${f}`).value = state.script[f] ?? "";
+  showNote();
+  scheduleSave();
+}
+
+function showNote() {
+  const note = $("#script-note");
+  note.textContent = t(`note_${state.note || "ai"}`);
+  note.classList.toggle("warn", state.note === "checks");
 }
 
 function readScriptFields() {
+  if (!state.script) state.script = { pose: "listen" };
   for (const f of FIELDS) state.script[f] = $(`#f-${f}`).value.trim();
+}
+
+// --- draft ---------------------------------------------------------------
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveDraft, 600);
+}
+
+function saveDraft() {
+  if (state.script && !$("#screen-script").hidden) readScriptFields();
+  const draft = {
+    question: $("#question").value,
+    answer: $("#answer").value,
+    style: state.style,
+    script: state.script,
+    note: state.note,
+    background: state.background,
+    screen: state.screen === "crisis" ? "ask" : state.screen,
+  };
+  window.pywebview.api.save_draft(draft).catch(console.error);
+}
+
+async function restoreDraft() {
+  const draft = await window.pywebview.api.load_draft();
+  if (!draft) return;
+  $("#question").value = draft.question || "";
+  $("#answer").value = draft.answer || "";
+  if (state.styles.includes(draft.style)) {
+    state.style = draft.style;
+    $("#styles").querySelectorAll(".chip").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.style === draft.style)));
+  }
+  if (state.backgrounds.includes(draft.background)) {
+    state.background = draft.background;
+    $("#backgrounds").querySelectorAll(".bg-option").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.bg === draft.background)));
+  }
+  if (draft.script) {
+    state.script = draft.script;
+    state.note = draft.note;
+    for (const f of FIELDS) $(`#f-${f}`).value = state.script[f] ?? "";
+    showNote();
+    if (draft.screen === "script" || draft.screen === "make") {
+      showScreen(draft.screen);
+      if (draft.screen === "make") drawPreview();
+    }
+  }
 }
 
 // --- images and canvas ---------------------------------------------------

@@ -1,0 +1,14 @@
+{
+  "main_model": "gemini-flash-latest",
+  "dev_model": "gemini-flash-lite-latest",
+  "use_dev_model_first": true,
+  "mock_ai": false,
+  "request_timeout_seconds": 25,
+  "max_rewrites": 2,
+  "word_min": 45,
+  "word_max": 55,
+  "word_slack": 3,
+  "question_max_words": 10,
+  "examples_per_request": 3,
+  "poses": ["wave", "think", "listen", "tea", "idea", "invite", "heart"]
+}

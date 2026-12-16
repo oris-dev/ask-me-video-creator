@@ -138,6 +138,22 @@ button {
 
 button:active { transform: translateY(1px); }
 
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.message {
+  margin: 0;
+  font-size: 22px;
+}
+
+.note.warn {
+  opacity: 1;
+  color: var(--support);
+  font-weight: 600;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -207,15 +207,17 @@ class ScriptWriter:
         return text
 
     def _call(self, model, user_text, temperature):
-        """One request; a busy model (503) gets one more try after a short wait."""
-        try:
-            return self._call_once(model, user_text, temperature)
-        except _BusyError:
-            time.sleep(2)
+        """One request. A busy model (503) is retried after growing pauses:
+        waiting a little is fine for her, falling back to offline is a last resort."""
+        for pause in (3, 8, 15):
             try:
                 return self._call_once(model, user_text, temperature)
             except _BusyError:
-                raise QuotaError() from None
+                time.sleep(pause)
+        try:
+            return self._call_once(model, user_text, temperature)
+        except _BusyError:
+            raise QuotaError() from None
 
     def _call_once(self, model, user_text, temperature):
         body = {

@@ -2,7 +2,7 @@
   "main_model": "gemini-flash-latest",
   "dev_model": "gemini-flash-lite-latest",
   "use_dev_model_first": false,
-  "request_timeout_seconds": 60,
+  "request_timeout_seconds": 120,
   "thinking_level": "low",
   "max_rewrites": 2,
   "word_min": 45,

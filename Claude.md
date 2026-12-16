@@ -57,7 +57,8 @@ assets/poses/        wave think listen tea idea invite (.png)
 assets/backgrounds/  bg_room.png bg_plain.png bg_accent.png
 assets/fonts/        font files (the app must not load fonts from the internet)
 assets/voice/        her_voice.wav
-prompts/             voice_guide.md, examples.md
+prompts/             voice_guide.md (her style, sent with every request), examples.md
+docs/                voice_analysis.md (full analysis of her recordings; reference only, never sent to Gemini)
 theme.json           colors and fonts
 settings.json        model names and other non-secret settings (committed)
 .env                 GEMINI_API_KEY (never committed; copy from .env.example)
@@ -86,7 +87,9 @@ Warm cream background with coral, teal and sage, taken from her living room. The
 
 ## Script rules (in the prompt AND checked in code where possible)
 **Voice**
+- She sounds like a close friend thinking out loud at her kitchen table, never a therapist or a content creator. Details in `prompts/voice_guide.md`.
 - Warm, direct, spoken Hebrew with short sentences, as if talking to one person
+- Calm and quietly firm, sentences that settle downward. Ends by handing a question back to the listener.
 - She speaks about herself in first person feminine. She addresses the audience in plural, as in her own posts.
 - Compassionate and honest, sometimes a little funny. Never salesy, never preachy.
 - Load `prompts/voice_guide.md` and 3 of her posts from `prompts/examples.md` into every request
@@ -102,6 +105,7 @@ Warm cream background with coral, teal and sage, taken from her living room. The
 - Invented facts or stories about her or her clients
 
 **Checks**
+- Ready to read aloud: no slashes, no abbreviations with dots, no digits, no emojis or hashtags, no exclamation marks
 - If a check fails, rewrite up to 2 times, then show the best version with a small note
 - If the input mentions self-harm, starving, purging or immediate danger, do not create a video. Show a kind message suggesting that she answers that person directly and refers them to a professional.
 - Show a short reminder near the text box: do not type names or details of clients. Free-tier text may be used by Google to improve its products.
@@ -111,6 +115,8 @@ If there is no internet or no quota left, build the script from her own typed wo
 
 ## Video
 - Mouth: measure audio volume per frame. Quiet = closed, medium = half, loud = open. Smooth it so it does not flicker.
+- Set the quiet/medium/loud levels from her own recording (percentiles), not fixed numbers, because she speaks softly. Mouth stays closed during her pauses and breaths.
+- Caption timing: change captions at her pauses in the audio, not at equal time slices, because her pace changes within a clip.
 - Blink every 3-5 seconds. Add a very small bounce and a slow zoom.
 - Hebrew text: draw titles and captions in an HTML canvas with `direction = "rtl"`, save them as transparent PNGs, and overlay them. Do not draw Hebrew with ffmpeg drawtext or Pillow.
 - Captions: one short phrase at a time, large, inside the safe area
@@ -124,6 +130,12 @@ If there is no internet or no quota left, build the script from her own typed wo
 
 ## Voice
 She records herself reading the script (record button, or choose a file). This must work every time. The result is a WAV file. Accept WhatsApp `.ogg` files and convert them with ffmpeg.
+
+Her recordings are quiet, slow and natural (see `docs/voice_analysis.md`):
+- Keep her breaths, pauses and small resets ("רגע"). Never cut pauses inside the recording; trim only long silence at the start and end.
+- Her volume varies a lot, from near-whisper to normal. Normalize loudness with ffmpeg `loudnorm` before making the video.
+- She may add or change words while reading. That is fine: never reject a recording because it differs from the script.
+- Recording screen tip, in simple Hebrew: read slowly, like talking to a friend; it is fine to stop and start a sentence again.
 
 ## UI
 - Large text and one main action per screen
@@ -162,4 +174,5 @@ Automatic posting, accounts, login, scheduling, analytics, AI video generation, 
 - Use mock Gemini answers while building the UI, because free requests are limited
 - Do one step at a time, then stop and show how to run it
 - Ask before adding a dependency or a feature that is not listed here
+- Ask before creating or changing any asset (images, characters, backgrounds, fonts, icons) or the graphic language (colors, layout, typography, style). Propose first, then wait for approval.
 - Never commit `.env`, her voice files, her photos or `transcription.md`

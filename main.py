@@ -8,8 +8,6 @@ from pathlib import Path
 import webview
 from dotenv import load_dotenv
 
-from tools.make_placeholders import ensure_placeholders
-
 FROZEN = getattr(sys, "frozen", False)
 # APP_DIR: where the .exe (or main.py) lives. .env is read from here, never bundled.
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
@@ -55,7 +53,6 @@ class Api:
 
 
 def main():
-    ensure_placeholders(ASSETS)
     strings = read_json(RES_DIR / "ui" / "strings.he.json")
     webview.create_window(
         strings["app_title"],

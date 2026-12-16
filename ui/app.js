@@ -181,7 +181,7 @@ function loadImage(name) {
 
 async function drawPreview() {
   const token = ++drawToken;
-  const pose = state.poses.includes(state.script.pose) ? `poses/${state.script.pose}` : "character/mouth_closed";
+  const pose = state.poses.includes(state.script.pose) ? `poses/${state.script.pose}` : "character/plain_closed";
   try {
     const [bg, person] = await Promise.all([
       loadImage(`backgrounds/${state.background}`),

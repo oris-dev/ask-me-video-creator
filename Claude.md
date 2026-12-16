@@ -52,8 +52,9 @@ script_writer.py     Gemini call, rule checks, retry, offline script
 video_maker.py       frames, mouth movement, ffmpeg
 voice.py             record or choose a file, convert to WAV
 ui/                  index.html, style.css, app.js, strings.he.json
-assets/character/    mouth_closed.png mouth_half.png mouth_open.png blink.png
-assets/poses/        wave think listen tea idea invite (.png)
+assets/character/    <set>_closed/_half/_open/_blink.png for talking sets plain, tea, idea
+assets/poses/        wave think listen tea idea invite heart (.png)
+                     (all made by tools/process_art.py from the raw art; raw files stay untouched)
 assets/backgrounds/  bg_room.png bg_plain.png bg_accent.png
 assets/fonts/        font files (the app must not load fonts from the internet)
 assets/voice/        her_voice.wav

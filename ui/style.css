@@ -226,6 +226,13 @@ button:disabled {
   background: #fff;
 }
 
+#preview.post {
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 4 / 5;
+  width: min(560px, calc((100vh - 200px) * 0.8));
+}
+
 .toast {
   position: fixed;
   bottom: 28px;

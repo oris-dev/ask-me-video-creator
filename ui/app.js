@@ -4,6 +4,10 @@
 
 const W = 1080;
 const H = 1920;
+const POST_W = 1080;
+const POST_H = 1350;
+const HEAD_TOP = 0.297; // where her hair starts, as a share of the character image height
+const FONTS = [["Rubik-Regular.ttf", "400"], ["Rubik-Bold.ttf", "700"]];
 const FIELDS = ["question", "acknowledge", "idea", "invitation"];
 
 const state = {
@@ -17,6 +21,7 @@ const state = {
   script: null,
   note: "",
   screen: "ask",
+  view: "video",
 };
 
 const imageCache = new Map();
@@ -39,6 +44,7 @@ async function start() {
     state.backgrounds = data.backgrounds;
     state.background = data.backgrounds.includes("bg_room") ? "bg_room" : data.backgrounds[0];
     state.poses = data.poses;
+    await loadFonts();
     applyTheme();
     applyStrings();
     buildStyleButtons();
@@ -52,6 +58,21 @@ async function start() {
 }
 
 // --- setup ---------------------------------------------------------------
+
+// Fonts come from the app itself, never from the internet.
+async function loadFonts() {
+  const family = state.theme.title_font || "Rubik";
+  await Promise.all(FONTS.map(async ([file, weight]) => {
+    try {
+      const url = await window.pywebview.api.get_font(file);
+      const face = new FontFace(family, `url(${url})`, { weight });
+      document.fonts.add(await face.load());
+    } catch (err) {
+      console.error("font", file, err);
+    }
+  }));
+  await document.fonts.ready;
+}
 
 function applyTheme() {
   const root = document.documentElement.style;
@@ -125,6 +146,9 @@ function bindEvents() {
   $("#btn-back-ask").addEventListener("click", () => showScreen("ask"));
   $("#btn-back-script").addEventListener("click", () => showScreen("script"));
   $("#btn-create").addEventListener("click", () => showToast(t("coming_soon")));
+  $("#btn-save-image").addEventListener("click", saveImage);
+  document.querySelectorAll("#views .chip").forEach((btn) =>
+    btn.addEventListener("click", () => setView(btn.dataset.view)));
   $("#btn-crisis-back").addEventListener("click", () => showScreen("ask"));
   document.querySelectorAll("input, textarea").forEach((el) =>
     el.addEventListener("input", scheduleSave));
@@ -276,54 +300,199 @@ function loadImage(name) {
   return imageCache.get(name);
 }
 
+function setView(view) {
+  state.view = view;
+  document.querySelectorAll("#views .chip").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+  drawPreview();
+}
+
+function posePath() {
+  const pose = state.script && state.script.pose;
+  return state.poses.includes(pose) ? `poses/${pose}` : "character/plain_closed";
+}
+
 async function drawPreview() {
   const token = ++drawToken;
-  const pose = state.poses.includes(state.script.pose) ? `poses/${state.script.pose}` : "character/plain_closed";
   try {
     const [bg, person] = await Promise.all([
       loadImage(`backgrounds/${state.background}`),
-      loadImage(pose),
+      loadImage(posePath()),
     ]);
-    if (token !== drawToken) return; // a newer draw started
-    const ctx = $("#preview").getContext("2d");
-    ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(bg, 0, 0, W, H);
-    ctx.drawImage(person, 0, 0, W, H);
-    drawQuestion(ctx, state.script.question);
+    if (token !== drawToken) return false; // a newer draw started
+    const canvas = $("#preview");
+    const post = state.view === "post";
+    canvas.classList.toggle("post", post);
+    canvas.width = post ? POST_W : W;
+    canvas.height = post ? POST_H : H;
+    const ctx = canvas.getContext("2d");
+    if (post) {
+      drawPost(ctx, bg, person);
+    } else {
+      ctx.drawImage(bg, 0, 0, W, H);
+      ctx.drawImage(person, 0, 0, W, H);
+      drawQuestion(ctx, state.script.question, W, 200, 76);
+    }
+    return true;
   } catch (err) {
     console.error(err);
     showToast(t("load_error"));
+    return false;
   }
 }
 
-function drawQuestion(ctx, text) {
-  if (!text) return;
+function fontSpec(weight, size) {
   const font = state.theme.title_font || "Rubik";
-  ctx.font = `700 76px "${font}", "Segoe UI", Arial, sans-serif`;
+  return `${weight} ${size}px "${font}", "Segoe UI", Arial, sans-serif`;
+}
+
+// Question card: cream, coral border, centered. Returns its bottom edge.
+function drawQuestion(ctx, text, canvasW, y, size) {
+  if (!text) return y;
+  ctx.font = fontSpec(700, size);
   ctx.direction = "rtl";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const lines = wrapLines(ctx, text, 860);
-  const lineHeight = 100;
-  const padding = 44;
+  const boxW = canvasW - 120;
+  let lines = wrapLines(ctx, text, boxW - 100);
+  if (lines.length > 2) {
+    size = Math.round(size * 0.85);
+    ctx.font = fontSpec(700, size);
+    lines = wrapLines(ctx, text, boxW - 100);
+  }
+  const lineHeight = Math.round(size * 1.3);
+  const padding = Math.round(size * 0.6);
   const boxH = lines.length * lineHeight + padding * 2;
-  const boxW = 960;
-  const x = (W - boxW) / 2;
-  const y = 200;
+  const x = (canvasW - boxW) / 2;
 
   ctx.fillStyle = state.theme.bg || "#FBF4E9";
   ctx.strokeStyle = state.theme.accent || "#E4572E";
   ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.roundRect(x, y, boxW, boxH, 48);
+  ctx.roundRect(x, y, boxW, boxH, 44);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = state.theme.text || "#2E2A27";
   lines.forEach((line, i) => {
-    ctx.fillText(line, W / 2, y + padding + lineHeight * (i + 0.5));
+    ctx.fillText(line, canvasW / 2, y + padding + lineHeight * (i + 0.5));
   });
+  return y + boxH;
+}
+
+// Image post, 1080x1350: question card on top, her text below,
+// the character at the bottom. The text shrinks until it fits above her head.
+function drawPost(ctx, bg, person) {
+  const s = state.script || {};
+  const body = [s.acknowledge, s.idea].filter(Boolean).join(" ");
+  const invite = s.invitation || "";
+  const textW = 900;
+  const minCharH = 980;  // never draw her smaller than this
+  const maxCharH = 1400;
+
+  // Background: fill the width, keep the middle of the tall image.
+  const bgH = (bg.height / bg.width) * POST_W;
+  ctx.drawImage(bg, 0, (POST_H - bgH) / 2, POST_W, bgH);
+
+  // Measure first, draw later: find the largest text size that leaves room for her.
+  const top = 60;
+  const cardBottom = measureQuestion(ctx, s.question, top);
+  let layout = null;
+  for (let size = 44; size >= 30; size -= 2) {
+    layout = layoutBody(ctx, body, invite, size, textW, cardBottom + 40);
+    const charH = (POST_H - layout.bottom - 24) / (1 - HEAD_TOP);
+    layout.charH = Math.min(maxCharH, Math.max(minCharH, charH));
+    if (charH >= minCharH) break;
+  }
+
+  const charW = layout.charH * (person.width / person.height);
+  const charTop = POST_H - layout.charH;
+  ctx.drawImage(person, (POST_W - charW) / 2, charTop, charW, layout.charH);
+
+  // A soft cream panel keeps the text readable on busy or colored backgrounds.
+  const overlaps = charTop + layout.charH * HEAD_TOP < layout.bottom;
+  if (state.background !== "bg_plain" || overlaps) {
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = state.theme.bg || "#FBF4E9";
+    ctx.beginPath();
+    ctx.roundRect((POST_W - textW) / 2 - 30, cardBottom + 16, textW + 60, layout.bottom - cardBottom - 16 + 10, 36);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawQuestion(ctx, s.question, POST_W, top, 64);
+  drawBody(ctx, layout);
+}
+
+function measureQuestion(ctx, text, y) {
+  // Same math as drawQuestion, without drawing.
+  if (!text) return y;
+  let size = 64;
+  ctx.font = fontSpec(700, size);
+  let lines = wrapLines(ctx, text, POST_W - 220);
+  if (lines.length > 2) {
+    size = Math.round(size * 0.85);
+    ctx.font = fontSpec(700, size);
+    lines = wrapLines(ctx, text, POST_W - 220);
+  }
+  return y + lines.length * Math.round(size * 1.3) + Math.round(size * 0.6) * 2;
+}
+
+function layoutBody(ctx, body, invite, size, width, y) {
+  const lineH = Math.round(size * 1.42);
+  ctx.font = fontSpec(400, size);
+  const bodyLines = wrapLines(ctx, body, width);
+  ctx.font = fontSpec(700, size);
+  const inviteLines = wrapLines(ctx, invite, width);
+  const gap = inviteLines.length ? Math.round(size * 0.6) : 0;
+  const bottom = y + (bodyLines.length + inviteLines.length) * lineH + gap;
+  return { size, lineH, bodyLines, inviteLines, gap, y, bottom };
+}
+
+function drawBody(ctx, l) {
+  ctx.direction = "rtl";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let y = l.y + l.lineH / 2;
+  ctx.font = fontSpec(400, l.size);
+  ctx.fillStyle = state.theme.text || "#2E2A27";
+  for (const line of l.bodyLines) { ctx.fillText(line, POST_W / 2, y); y += l.lineH; }
+  y += l.gap;
+  ctx.font = fontSpec(700, l.size);
+  ctx.fillStyle = state.theme.support || "#2F7F79";
+  for (const line of l.inviteLines) { ctx.fillText(line, POST_W / 2, y); y += l.lineH; }
+}
+
+async function saveImage() {
+  if (busy) return;
+  readScriptFields();
+  const btn = $("#btn-save-image");
+  busy = true;
+  btn.disabled = true;
+  btn.textContent = t("saving");
+  try {
+    if (state.view !== "post") setView("post");
+    await document.fonts.ready;
+    if (!(await drawPreview())) return;
+    const data = $("#preview").toDataURL("image/png");
+    const name = await window.pywebview.api.save_png(data, `${t("file_prefix")} ${stamp()}`);
+    showToast(t("saved_image") + name);
+  } catch (err) {
+    console.error(err);
+    showToast(t("save_error"));
+  } finally {
+    busy = false;
+    btn.disabled = false;
+    btn.textContent = t("save_image");
+  }
+}
+
+function stamp() {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
 }
 
 function wrapLines(ctx, text, maxWidth) {

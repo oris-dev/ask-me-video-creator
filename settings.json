@@ -1,9 +1,9 @@
 {
   "main_model": "gemini-flash-latest",
   "dev_model": "gemini-flash-lite-latest",
-  "use_dev_model_first": true,
-  "mock_ai": false,
-  "request_timeout_seconds": 25,
+  "use_dev_model_first": false,
+  "request_timeout_seconds": 60,
+  "thinking_level": "low",
   "max_rewrites": 2,
   "word_min": 45,
   "word_max": 55,

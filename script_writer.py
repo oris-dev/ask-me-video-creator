@@ -60,7 +60,8 @@ class ScriptWriter:
     def _load_examples(self):
         """Her posts, separated by a line with only '---'."""
         raw = self._text("prompts/examples.md")
-        parts = re.split(r"^\s*---\s*$", raw, flags=re.MULTILINE)
+        raw = re.sub(r"^\s*[A-Za-z]+:\s*$", "", raw, count=1, flags=re.MULTILINE)  # e.g. "texts:"
+        parts = re.split(r"^\s*-{3,}\s*$", raw, flags=re.MULTILINE)
         return [p.strip() for p in parts if len(p.strip()) > 40]
 
     # --- public ------------------------------------------------------------
@@ -73,7 +74,7 @@ class ScriptWriter:
             return {"status": "crisis"}
         user_text = question + " " + answer
 
-        if self.settings.get("mock_ai"):
+        if self.settings.get("mock_ai") or os.getenv("APP_MOCK_AI") == "1":
             script = self._mock(question, previous)
             return self._result(script, "mock", "", self.find_problems(script, user_text, style))
         if not self.api_key:
@@ -222,6 +223,8 @@ class ScriptWriter:
             "contents": [{"role": "user", "parts": [{"text": user_text}]}],
             "generationConfig": {
                 "temperature": temperature,
+                # Less thinking: answers in about twenty seconds instead of a minute.
+                "thinkingConfig": {"thinkingLevel": self.settings.get("thinking_level", "low")},
                 "responseMimeType": "application/json",
                 "responseSchema": {
                     "type": "OBJECT",
@@ -254,7 +257,13 @@ class ScriptWriter:
             if err.code == 404:  # model name retired: the backup may work
                 raise QuotaError() from None
             raise AIError(f"http {err.code}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as err:
+        except TimeoutError:  # slow model: the faster backup may still answer
+            raise QuotaError() from None
+        except urllib.error.URLError as err:
+            if isinstance(err.reason, TimeoutError):
+                raise QuotaError() from None
+            raise AIError("no connection") from None
+        except OSError as err:
             raise AIError(type(err).__name__) from None
         try:
             text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -265,6 +274,8 @@ class ScriptWriter:
 
     def _clean(self, script):
         out = {f: " ".join(str(script.get(f, "")).split()) for f in FIELDS}
+        if out["question"] and not out["question"].endswith("?"):
+            out["question"] = out["question"].rstrip(".") + "?"
         pose = script.get("pose")
         out["pose"] = pose if pose in self.settings["poses"] else "listen"
         return out

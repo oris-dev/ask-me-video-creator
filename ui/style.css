@@ -11,6 +11,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -263,3 +265,54 @@ button:disabled {
 }
 
 .waiting[hidden] { display: none; }
+
+/* Recording screen: the script, large, to read aloud */
+.read-text {
+  background: #fff;
+  border: 2px solid var(--neutral);
+  border-radius: 18px;
+  padding: 20px 26px;
+  font-size: 26px;
+  line-height: 1.7;
+}
+
+.read-text p { margin: 0 0 10px; }
+.read-text p:first-child { font-weight: 700; }
+
+#voice-audio { width: 100%; min-height: 48px; }
+#voice-audio[hidden] { display: none; }
+
+.primary.recording { background: var(--support); }
+
+/* Video progress */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.progress[hidden] { display: none; }
+
+.bar {
+  height: 22px;
+  border-radius: 999px;
+  background: var(--neutral);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+.video {
+  display: block;
+  height: calc(100vh - 200px);
+  min-height: 420px;
+  max-height: 900px;
+  aspect-ratio: 9 / 16;
+  border-radius: 18px;
+  background: #000;
+}

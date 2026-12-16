@@ -22,6 +22,7 @@ const state = {
   note: "",
   screen: "ask",
   view: "video",
+  voiceReady: false,
 };
 
 const imageCache = new Map();
@@ -51,6 +52,7 @@ async function start() {
     buildBackgroundButtons();
     bindEvents();
     await restoreDraft();
+    setVoiceInfo(await window.pywebview.api.voice_info());
   } catch (err) {
     console.error(err);
     showToast(t("load_error"));
@@ -140,12 +142,25 @@ function bindEvents() {
   $("#btn-another").addEventListener("click", anotherVersion);
   $("#btn-next").addEventListener("click", () => {
     readScriptFields();
+    showReadText();
+    showScreen("record");
+  });
+  $("#btn-record").addEventListener("click", toggleRecording);
+  $("#btn-voice-file").addEventListener("click", chooseVoiceFile);
+  $("#btn-record-next").addEventListener("click", () => {
     showScreen("make");
     drawPreview();
   });
+  $("#btn-back-script2").addEventListener("click", () => showScreen("script"));
+  $("#btn-cancel").addEventListener("click", () => window.pywebview.api.cancel_video());
+  $("#btn-save-video").addEventListener("click", saveVideo);
+  $("#btn-back-make").addEventListener("click", () => {
+    $("#video").pause();
+    showScreen("make");
+  });
   $("#btn-back-ask").addEventListener("click", () => showScreen("ask"));
   $("#btn-back-script").addEventListener("click", () => showScreen("script"));
-  $("#btn-create").addEventListener("click", () => showToast(t("coming_soon")));
+  $("#btn-create").addEventListener("click", createVideo);
   $("#btn-save-image").addEventListener("click", saveImage);
   document.querySelectorAll("#views .chip").forEach((btn) =>
     btn.addEventListener("click", () => setView(btn.dataset.view)));
@@ -157,7 +172,7 @@ function bindEvents() {
 // --- flow ----------------------------------------------------------------
 
 function showScreen(name) {
-  for (const id of ["ask", "script", "crisis", "make"]) {
+  for (const id of ["ask", "script", "record", "crisis", "make", "video"]) {
     $(`#screen-${id}`).hidden = id !== name;
   }
   $("main").scrollTop = 0;
@@ -252,6 +267,263 @@ function readScriptFields() {
   for (const f of FIELDS) state.script[f] = $(`#f-${f}`).value.trim();
 }
 
+// --- voice ---------------------------------------------------------------
+
+let recorder = null;
+let recordTimer = null;
+const MAX_RECORD_SECONDS = 120;
+
+function showReadText() {
+  const box = $("#read-text");
+  box.replaceChildren();
+  for (const f of FIELDS) {
+    const text = state.script && state.script[f];
+    if (!text) continue;
+    const p = document.createElement("p");
+    p.textContent = text;
+    box.appendChild(p);
+  }
+}
+
+async function toggleRecording() {
+  if (recorder) {
+    recorder.stop();
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    console.error(err);
+    showToast(t("mic_error"));
+    return;
+  }
+  const chunks = [];
+  recorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = async () => {
+    stream.getTracks().forEach((tr) => tr.stop());
+    clearInterval(recordTimer);
+    recorder = null;
+    setRecordButton(false);
+    setVoiceBusy(true);
+    try {
+      const url = await blobToDataURL(new Blob(chunks, { type: "audio/webm" }));
+      handleVoiceResult(await window.pywebview.api.save_recording(url));
+    } catch (err) {
+      console.error(err);
+      handleVoiceResult({ ok: false, error: "voice_error" });
+    }
+  };
+  recorder.start(1000);
+  const started = Date.now();
+  setRecordButton(true, 0);
+  recordTimer = setInterval(() => {
+    const secs = Math.floor((Date.now() - started) / 1000);
+    setRecordButton(true, secs);
+    if (secs >= MAX_RECORD_SECONDS && recorder) recorder.stop();
+  }, 500);
+}
+
+function setRecordButton(on, secs = 0) {
+  const btn = $("#btn-record");
+  btn.classList.toggle("recording", on);
+  btn.textContent = on ? `${t("record_stop")}  ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : t("record_start");
+  $("#btn-voice-file").disabled = on;
+}
+
+function blobToDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function chooseVoiceFile() {
+  if (recorder) return;
+  setVoiceBusy(true);
+  try {
+    const result = await window.pywebview.api.choose_voice_file(t("audio_files"));
+    if (result) handleVoiceResult(result);
+    else setVoiceBusy(false);
+  } catch (err) {
+    console.error(err);
+    handleVoiceResult({ ok: false, error: "voice_error" });
+  }
+}
+
+function setVoiceBusy(on) {
+  $("#btn-record").disabled = on;
+  $("#btn-voice-file").disabled = on;
+  if (on) $("#voice-status").textContent = t("voice_processing");
+  else setVoiceInfo({ ready: state.voiceReady, seconds: state.voiceSeconds });
+}
+
+async function handleVoiceResult(result) {
+  $("#btn-record").disabled = false;
+  $("#btn-voice-file").disabled = false;
+  if (result && result.ok) {
+    setVoiceInfo({ ready: true, seconds: result.seconds });
+  } else {
+    setVoiceInfo({ ready: state.voiceReady, seconds: state.voiceSeconds });
+    showToast(t((result && result.error) || "voice_error"));
+  }
+}
+
+async function setVoiceInfo(info) {
+  state.voiceReady = !!info.ready;
+  state.voiceSeconds = info.seconds;
+  $("#voice-status").textContent = info.ready
+    ? t("voice_ready").replace("{s}", String(Math.round(info.seconds)))
+    : t("voice_none");
+  const audio = $("#voice-audio");
+  audio.hidden = !info.ready;
+  if (info.ready) {
+    try {
+      audio.src = await window.pywebview.api.get_voice_url();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+}
+
+// --- video ---------------------------------------------------------------
+
+// One short phrase at a time: break after punctuation, or after five words,
+// and never leave a single word alone at the end.
+function splitPhrases(text) {
+  const words = (text || "").split(/\s+/).filter(Boolean);
+  const out = [];
+  let cur = [];
+  words.forEach((word, i) => {
+    cur.push(word);
+    const left = words.length - i - 1;
+    const stop = /[.?!,:;]$/.test(word);
+    if ((stop && cur.length >= 2) || cur.length >= 5) {
+      if (left === 1 && !/[.?!]$/.test(word)) return;
+      out.push(cur.join(" "));
+      cur = [];
+    }
+  });
+  if (cur.length) out.push(cur.join(" "));
+  return out;
+}
+
+function drawOverlay(draw) {
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  draw(canvas.getContext("2d"));
+  return canvas.toDataURL("image/png");
+}
+
+// Caption: large dark text on a soft cream pill, low in the safe area.
+function drawCaption(ctx, text) {
+  const size = 66;
+  ctx.font = fontSpec(700, size);
+  ctx.direction = "rtl";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const lines = wrapLines(ctx, text, 860);
+  const lineH = Math.round(size * 1.3);
+  const padX = 44;
+  const padY = 26;
+  const textW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const boxW = textW + padX * 2;
+  const boxH = lines.length * lineH + padY * 2;
+  const centerY = 1480;
+  const y = centerY - boxH / 2;
+  ctx.save();
+  ctx.globalAlpha = 0.93;
+  ctx.fillStyle = state.theme.bg || "#FBF4E9";
+  ctx.beginPath();
+  ctx.roundRect((W - boxW) / 2, y, boxW, boxH, 36);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = state.theme.text || "#2E2A27";
+  lines.forEach((line, i) => ctx.fillText(line, W / 2, y + padY + lineH * (i + 0.5)));
+}
+
+async function createVideo() {
+  if (busy) return;
+  readScriptFields();
+  if (!state.voiceReady) {
+    showToast(t("need_voice"));
+    showReadText();
+    showScreen("record");
+    return;
+  }
+  busy = true;
+  showProgress(true, 0);
+  try {
+    await document.fonts.ready;
+    const s = state.script;
+    const phrases = [s.acknowledge, s.idea, s.invitation].flatMap(splitPhrases);
+    const job = {
+      background: state.background,
+      pose: s.pose,
+      question_png: drawOverlay((ctx) => drawQuestion(ctx, s.question, W, 200, 76)),
+      captions: phrases.map((p) => ({
+        png: drawOverlay((ctx) => drawCaption(ctx, p)),
+        words: p.split(/\s+/).length,
+      })),
+    };
+    if (!(await window.pywebview.api.start_video(job))) throw new Error("not started");
+    const status = await waitForVideo();
+    if (status.state === "done") {
+      $("#video").src = await window.pywebview.api.get_video_url();
+      showScreen("video");
+      $("#video").play().catch(() => {});
+    } else if (status.state === "cancelled") {
+      showToast(t("cancelled"));
+    } else {
+      showToast(t("video_error"));
+    }
+  } catch (err) {
+    console.error(err);
+    showToast(t("video_error"));
+  } finally {
+    busy = false;
+    showProgress(false);
+  }
+}
+
+async function waitForVideo() {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 400));
+    const status = await window.pywebview.api.video_status();
+    if (status.state !== "running") return status;
+    showProgress(true, status.progress);
+  }
+}
+
+function showProgress(on, fraction = 0) {
+  $("#progress").hidden = !on;
+  $("#make-actions").hidden = on;
+  document.querySelectorAll(".bg-option, #views .chip").forEach((b) => { b.disabled = on; });
+  const pct = Math.round(fraction * 100);
+  $("#bar-fill").style.width = `${pct}%`;
+  $("#progress-text").textContent = t("making").replace("{p}", String(pct));
+}
+
+async function saveVideo() {
+  const btn = $("#btn-save-video");
+  btn.disabled = true;
+  try {
+    const name = await window.pywebview.api.save_video(`${t("file_prefix")} ${stamp()}`);
+    showToast(t("saved_video") + name);
+  } catch (err) {
+    console.error(err);
+    showToast(t("save_error"));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // --- draft ---------------------------------------------------------------
 
 function scheduleSave() {
@@ -268,7 +540,7 @@ function saveDraft() {
     script: state.script,
     note: state.note,
     background: state.background,
-    screen: state.screen === "crisis" ? "ask" : state.screen,
+    screen: ["crisis", "video"].includes(state.screen) ? "make" : state.screen,
   };
   window.pywebview.api.save_draft(draft).catch(console.error);
 }
@@ -293,7 +565,8 @@ async function restoreDraft() {
     state.note = draft.note;
     for (const f of FIELDS) $(`#f-${f}`).value = state.script[f] ?? "";
     showNote();
-    if (draft.screen === "script" || draft.screen === "make") {
+    if (["script", "record", "make"].includes(draft.screen)) {
+      if (draft.screen === "record") showReadText();
       showScreen(draft.screen);
       if (draft.screen === "make") drawPreview();
     }

@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 import webview
-from dotenv import load_dotenv
 
 import shutil
 import threading
@@ -14,19 +13,16 @@ import time
 
 import video_maker
 import voice
-from script_writer import make_writer
 
 FROZEN = getattr(sys, "frozen", False)
-# APP_DIR: where the .exe (or main.py) lives. .env is read from here, never bundled.
+# APP_DIR: where the .exe (or main.py) lives.
 APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent
 # RES_DIR: bundled read-only resources (ui, assets, json files).
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
 ASSETS = RES_DIR / "assets"
 IMAGE_FOLDERS = ("character", "poses", "backgrounds")
-STYLES = ("story", "question", "tip", "softer", "shorter")
 FONT_FILES = ("Rubik-Regular.ttf", "Rubik-Bold.ttf")
 
-load_dotenv(APP_DIR / ".env")
 
 # Her draft lives in her own app-data folder, so closing the window loses nothing.
 DATA_DIR = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "AskMe"
@@ -67,7 +63,7 @@ class Api:
     """Every public method here can be called from JS as window.pywebview.api.<name>."""
 
     def __init__(self):
-        self._writer = make_writer(RES_DIR)
+        self._crisis_words = read_json(RES_DIR / "prompts" / "checks.he.json")["crisis"]
         self._video = {"state": "idle", "progress": 0.0, "seconds": 0.0}
         self._cancel = threading.Event()
         self._thread = None
@@ -126,7 +122,8 @@ class Api:
             "voice_wav": VOICE_WAV,
             "out_mp4": VIDEO_FILE,
             "question_png": decode(job.get("question_png")),
-            "captions": [{"png": decode(c["png"]), "text": str(c["text"])} for c in job.get("captions", [])],
+            "captions": [{"png": decode(c["png"]), "text": str(c["text"]), "line_end": bool(c.get("line_end"))}
+                         for c in job.get("captions", [])],
         }
         self._cancel.clear()
         self._video = {"state": "running", "progress": 0.0, "seconds": 0.0}
@@ -168,14 +165,11 @@ class Api:
         shutil.copyfile(VIDEO_FILE, path)
         return path.name
 
-    def write_script(self, question, answer, style, previous=None):
-        """Runs in pywebview's worker thread, so the window never freezes."""
-        try:
-            return self._writer.write_script(question, answer, style, previous)
-        except Exception as err:  # never leave her without a script
-            print("write_script failed:", type(err).__name__)
-            script = self._writer.offline_script(question or "", answer or "", style if style in STYLES else "tip")
-            return {"status": "ok", "script": script, "source": "offline", "note": "offline", "problems": []}
+    def is_crisis(self, text):
+        """True when her text mentions self-harm, starving or purging.
+        Checked on this computer only; nothing is sent anywhere."""
+        t = " ".join((text or "").lower().split())
+        return any(word in t for word in self._crisis_words)
 
     def load_draft(self):
         try:
@@ -194,11 +188,8 @@ class Api:
         return {
             "strings": read_json(RES_DIR / "ui" / "strings.he.json"),
             "theme": read_json(RES_DIR / "theme.json"),
-            "sample_versions": read_json(RES_DIR / "demo" / "sample_script.json")["versions"],
-            "styles": list(STYLES),
             "backgrounds": image_names("backgrounds"),
             "poses": image_names("poses"),
-            "ai_ready": bool(os.getenv("GEMINI_API_KEY")),
         }
 
     def get_font(self, file_name):

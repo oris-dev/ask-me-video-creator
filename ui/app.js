@@ -8,18 +8,16 @@ const POST_W = 1080;
 const POST_H = 1350;
 const HEAD_TOP = 0.297; // where her hair starts, as a share of the character image height
 const FONTS = [["Rubik-Regular.ttf", "400"], ["Rubik-Bold.ttf", "700"]];
-const FIELDS = ["question", "acknowledge", "idea", "invitation"];
+const POSES = ["listen", "tea", "idea"]; // the poses that can talk in the video
+const WORDS_PER_SECOND = 2.2;              // a calm speaking pace, for the length hint
 
 const state = {
   strings: {},
   theme: {},
-  styles: [],
-  style: "tip",
   backgrounds: [],
   background: null,
   poses: [],
-  script: null,
-  note: "",
+  pose: "listen",
   screen: "ask",
   view: "video",
   voiceReady: false,
@@ -41,15 +39,14 @@ async function start() {
     const data = await window.pywebview.api.get_startup();
     state.strings = data.strings;
     state.theme = data.theme;
-    state.styles = data.styles;
     state.backgrounds = data.backgrounds;
     state.background = data.backgrounds.includes("bg_room") ? "bg_room" : data.backgrounds[0];
     state.poses = data.poses;
     await loadFonts();
     applyTheme();
     applyStrings();
-    buildStyleButtons();
     buildBackgroundButtons();
+    buildPoseButtons();
     bindEvents();
     await restoreDraft();
     setVoiceInfo(await window.pywebview.api.voice_info());
@@ -93,25 +90,6 @@ function applyStrings() {
   });
 }
 
-function buildStyleButtons() {
-  const box = $("#styles");
-  for (const style of state.styles) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "chip";
-    btn.textContent = t(`style_${style}`);
-    btn.dataset.style = style;
-    btn.setAttribute("aria-pressed", String(style === state.style));
-    btn.addEventListener("click", () => {
-      state.style = style;
-      box.querySelectorAll(".chip").forEach((b) =>
-        b.setAttribute("aria-pressed", String(b.dataset.style === style)));
-      scheduleSave();
-    });
-    box.appendChild(btn);
-  }
-}
-
 async function buildBackgroundButtons() {
   const box = $("#backgrounds");
   for (const name of state.backgrounds) {
@@ -137,29 +115,52 @@ async function buildBackgroundButtons() {
   }
 }
 
+function buildPoseButtons() {
+  const box = $("#poses");
+  for (const name of POSES.filter((p) => state.poses.includes(p))) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bg-option";
+    btn.dataset.pose = name;
+    btn.setAttribute("aria-pressed", String(name === state.pose));
+    const img = document.createElement("img");
+    img.alt = "";
+    const label = document.createElement("span");
+    label.textContent = t(`pose_${name}`);
+    btn.append(img, label);
+    btn.addEventListener("click", () => {
+      state.pose = name;
+      markPose();
+      drawPreview();
+      scheduleSave();
+    });
+    box.appendChild(btn);
+    loadImage(`poses/${name}`).then((im) => { img.src = im.src; }).catch(console.error);
+  }
+}
+
+function markPose() {
+  $("#poses").querySelectorAll(".bg-option").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.pose === state.pose)));
+}
+
 function bindEvents() {
-  $("#btn-write").addEventListener("click", writeScript);
-  $("#btn-another").addEventListener("click", anotherVersion);
-  $("#btn-next").addEventListener("click", () => {
-    readScriptFields();
-    showReadText();
-    showScreen("record");
-  });
+  $("#btn-to-record").addEventListener("click", goToRecord);
+  $("#text").addEventListener("input", showWordCount);
   $("#btn-record").addEventListener("click", toggleRecording);
   $("#btn-voice-file").addEventListener("click", chooseVoiceFile);
   $("#btn-record-next").addEventListener("click", () => {
     showScreen("make");
     drawPreview();
   });
-  $("#btn-back-script2").addEventListener("click", () => showScreen("script"));
+  $("#btn-back-ask").addEventListener("click", () => showScreen("ask"));
   $("#btn-cancel").addEventListener("click", () => window.pywebview.api.cancel_video());
   $("#btn-save-video").addEventListener("click", saveVideo);
   $("#btn-back-make").addEventListener("click", () => {
     $("#video").pause();
     showScreen("make");
   });
-  $("#btn-back-ask").addEventListener("click", () => showScreen("ask"));
-  $("#btn-back-script").addEventListener("click", () => showScreen("script"));
+  $("#btn-back-record").addEventListener("click", () => showScreen("record"));
   $("#btn-create").addEventListener("click", createVideo);
   $("#btn-save-image").addEventListener("click", saveImage);
   document.querySelectorAll("#views .chip").forEach((btn) =>
@@ -172,7 +173,7 @@ function bindEvents() {
 // --- flow ----------------------------------------------------------------
 
 function showScreen(name) {
-  for (const id of ["ask", "script", "record", "crisis", "make", "video"]) {
+  for (const id of ["ask", "record", "crisis", "make", "video"]) {
     $(`#screen-${id}`).hidden = id !== name;
   }
   $("main").scrollTop = 0;
@@ -180,91 +181,44 @@ function showScreen(name) {
   scheduleSave();
 }
 
-async function writeScript() {
-  const question = $("#question").value.trim();
-  const answer = $("#answer").value.trim();
-  if (!question) {
+// Her own words, exactly as she typed them. Nothing is written for her.
+function script() {
+  return {
+    question: $("#question").value.trim(),
+    text: $("#text").value.trim(),
+    pose: state.pose,
+  };
+}
+
+function wordCount(text) {
+  return (text || "").split(/\s+/).filter(Boolean).length;
+}
+
+function showWordCount() {
+  const n = wordCount($("#text").value);
+  $("#word-count").textContent = n
+    ? t("word_count").replace("{n}", String(n)).replace("{s}", String(Math.round(n / WORDS_PER_SECOND)))
+    : "";
+}
+
+async function goToRecord() {
+  const s = script();
+  if (!s.question) {
     showToast(t("need_question"));
     $("#question").focus();
     return;
   }
-  if (!answer) {
-    showToast(t("need_answer"));
-    $("#answer").focus();
+  if (!s.text) {
+    showToast(t("need_text"));
+    $("#text").focus();
     return;
   }
-  const result = await askForScript(question, answer, null);
-  if (result) showScreen(result.status === "crisis" ? "crisis" : "script");
-}
-
-async function anotherVersion() {
-  readScriptFields();
-  const question = $("#question").value.trim();
-  const answer = $("#answer").value.trim();
-  const result = await askForScript(question, answer, state.script);
-  if (result && result.status === "crisis") showScreen("crisis");
-}
-
-// Python runs this in a worker thread; we only show a waiting state here.
-async function askForScript(question, answer, previous) {
-  if (busy) return null;
-  setBusy(true);
-  try {
-    const result = await window.pywebview.api.write_script(question, answer, state.style, previous);
-    if (result.status === "ok") showScript(result);
-    return result;
-  } catch (err) {
-    console.error(err);
-    showToast(t("load_error"));
-    return null;
-  } finally {
-    setBusy(false);
+  if (await window.pywebview.api.is_crisis(`${s.question} ${s.text}`)) {
+    showScreen("crisis");
+    return;
   }
-}
-
-let waitTimer = null;
-
-function showWaiting(on) {
-  const el = $("#waiting");
-  clearInterval(waitTimer);
-  el.hidden = !on;
-  if (!on) return;
-  const started = Date.now();
-  const tick = () => {
-    const secs = Math.floor((Date.now() - started) / 1000);
-    el.textContent = t("waiting").replace("{s}", String(secs));
-  };
-  tick();
-  waitTimer = setInterval(tick, 1000);
-}
-
-function setBusy(on) {
-  busy = on;
-  showWaiting(on);
-  for (const id of ["#btn-write", "#btn-another"]) {
-    const btn = $(id);
-    btn.disabled = on;
-    btn.textContent = on ? t("writing") : t(btn.dataset.i18n);
-  }
-}
-
-function showScript(result) {
-  state.script = { ...result.script };
-  state.note = result.note || (result.source === "mock" ? "mock" : "ai");
-  for (const f of FIELDS) $(`#f-${f}`).value = state.script[f] ?? "";
-  showNote();
-  scheduleSave();
-}
-
-function showNote() {
-  const note = $("#script-note");
-  note.textContent = t(`note_${state.note || "ai"}`);
-  note.classList.toggle("warn", state.note === "checks");
-}
-
-function readScriptFields() {
-  if (!state.script) state.script = { pose: "listen" };
-  for (const f of FIELDS) state.script[f] = $(`#f-${f}`).value.trim();
+  showReadText();
+  showScreen("record");
 }
 
 // --- voice ---------------------------------------------------------------
@@ -276,9 +230,9 @@ const MAX_RECORD_SECONDS = 120;
 function showReadText() {
   const box = $("#read-text");
   box.replaceChildren();
-  for (const f of FIELDS) {
-    const text = state.script && state.script[f];
-    if (!text) continue;
+  const s = script();
+  const parts = [s.question, ...s.text.split(/\n+/)].map((x) => x.trim()).filter(Boolean);
+  for (const text of parts) {
     const p = document.createElement("p");
     p.textContent = text;
     box.appendChild(p);
@@ -463,7 +417,6 @@ function drawCaption(ctx, text) {
 
 async function createVideo() {
   if (busy) return;
-  readScriptFields();
   if (!state.voiceReady) {
     showToast(t("need_voice"));
     showReadText();
@@ -474,15 +427,18 @@ async function createVideo() {
   showProgress(true, 0);
   try {
     await document.fonts.ready;
-    const s = state.script;
-    const phrases = [s.acknowledge, s.idea, s.invitation].flatMap(splitPhrases);
+    const s = script();
+    // Each line she typed ends with a pause she is likely to take.
+    const phrases = s.text.split(/\n+/).flatMap((line) =>
+      splitPhrases(line).map((p, i, all) => ({ p, lineEnd: i === all.length - 1 })));
     const job = {
       background: state.background,
       pose: s.pose,
       question_png: drawOverlay((ctx) => drawQuestion(ctx, s.question, W, 200, 76)),
-      captions: phrases.map((p) => ({
+      captions: phrases.map(({ p, lineEnd }) => ({
         png: drawOverlay((ctx) => drawCaption(ctx, p)),
         text: p,
+        line_end: lineEnd,
       })),
     };
     if (!(await window.pywebview.api.start_video(job))) throw new Error("not started");
@@ -545,13 +501,10 @@ function scheduleSave() {
 }
 
 function saveDraft() {
-  if (state.script && !$("#screen-script").hidden) readScriptFields();
   const draft = {
     question: $("#question").value,
-    answer: $("#answer").value,
-    style: state.style,
-    script: state.script,
-    note: state.note,
+    text: $("#text").value,
+    pose: state.pose,
     background: state.background,
     screen: ["crisis", "video"].includes(state.screen) ? "make" : state.screen,
   };
@@ -562,27 +515,21 @@ async function restoreDraft() {
   const draft = await window.pywebview.api.load_draft();
   if (!draft) return;
   $("#question").value = draft.question || "";
-  $("#answer").value = draft.answer || "";
-  if (state.styles.includes(draft.style)) {
-    state.style = draft.style;
-    $("#styles").querySelectorAll(".chip").forEach((b) =>
-      b.setAttribute("aria-pressed", String(b.dataset.style === draft.style)));
+  $("#text").value = draft.text || "";
+  showWordCount();
+  if (POSES.includes(draft.pose)) {
+    state.pose = draft.pose;
+    markPose();
   }
   if (state.backgrounds.includes(draft.background)) {
     state.background = draft.background;
     $("#backgrounds").querySelectorAll(".bg-option").forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset.bg === draft.background)));
   }
-  if (draft.script) {
-    state.script = draft.script;
-    state.note = draft.note;
-    for (const f of FIELDS) $(`#f-${f}`).value = state.script[f] ?? "";
-    showNote();
-    if (["script", "record", "make"].includes(draft.screen)) {
-      if (draft.screen === "record") showReadText();
-      showScreen(draft.screen);
-      if (draft.screen === "make") drawPreview();
-    }
+  if (draft.question && draft.text && ["record", "make"].includes(draft.screen)) {
+    showReadText();
+    showScreen(draft.screen);
+    if (draft.screen === "make") drawPreview();
   }
 }
 
@@ -611,8 +558,7 @@ function setView(view) {
 }
 
 function posePath() {
-  const pose = state.script && state.script.pose;
-  return state.poses.includes(pose) ? `poses/${pose}` : "character/plain_closed";
+  return state.poses.includes(state.pose) ? `poses/${state.pose}` : "character/plain_closed";
 }
 
 async function drawPreview() {
@@ -634,7 +580,7 @@ async function drawPreview() {
     } else {
       ctx.drawImage(bg, 0, 0, W, H);
       ctx.drawImage(person, 0, 0, W, H);
-      drawQuestion(ctx, state.script.question, W, 200, 76);
+      drawQuestion(ctx, script().question, W, 200, 76);
     }
     return true;
   } catch (err) {
@@ -687,9 +633,9 @@ function drawQuestion(ctx, text, canvasW, y, size) {
 // Image post, 1080x1350: question card on top, her text below,
 // the character at the bottom. The text shrinks until it fits above her head.
 function drawPost(ctx, bg, person) {
-  const s = state.script || {};
-  const body = [s.acknowledge, s.idea].filter(Boolean).join(" ");
-  const invite = s.invitation || "";
+  const s = script();
+  const body = s.text.split(/\n+/).join(" ");
+  const invite = "";
   const textW = 900;
   const minCharH = 980;  // never draw her smaller than this
   const maxCharH = 1400;
@@ -702,7 +648,7 @@ function drawPost(ctx, bg, person) {
   const top = 60;
   const cardBottom = measureQuestion(ctx, s.question, top);
   let layout = null;
-  for (let size = 44; size >= 30; size -= 2) {
+  for (let size = 44; size >= 24; size -= 2) {
     layout = layoutBody(ctx, body, invite, size, textW, cardBottom + 40);
     const charH = (POST_H - layout.bottom - 24) / (1 - HEAD_TOP);
     layout.charH = Math.min(maxCharH, Math.max(minCharH, charH));
@@ -770,7 +716,6 @@ function drawBody(ctx, l) {
 
 async function saveImage() {
   if (busy) return;
-  readScriptFields();
   const btn = $("#btn-save-image");
   busy = true;
   btn.disabled = true;

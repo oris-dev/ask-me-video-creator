@@ -101,7 +101,7 @@ def phrase_weight(text):
     return letters + 1.5 * len(text.split())
 
 
-def caption_starts(phrases, quiet, pauses, speech_end):
+def caption_starts(phrases, quiet, pauses, speech_end, line_ends=None):
     """First frame of each caption.
 
     1. Spread the phrases over her *speaking* time (pauses take no words),
@@ -127,7 +127,9 @@ def caption_starts(phrases, quiet, pauses, speech_end):
     inner = [(a, b) for a, b in pauses if 0 < a and b < speech_end]
     pause_pos = [int(voiced[a - 1]) for a, _ in inner]  # speaking time before the pause
     pause_len = [(b - a) / FPS for a, b in inner]
-    sentence_end = [p.rstrip().endswith((".", "?", "!", ":")) for p in phrases[:-1]]
+    line_ends = line_ends or [False] * len(phrases)
+    sentence_end = [p.rstrip().endswith((".", "?", "!", ":")) or line_ends[i]
+                    for i, p in enumerate(phrases[:-1])]
 
     m, n = len(targets), len(inner)
     skip_cost = SKIP_COST  # seconds of mismatch we accept before not using a pause
@@ -257,7 +259,8 @@ def make_video(job, progress=lambda f: None, cancel: threading.Event = None):
     background = load_rgb(assets / "backgrounds" / f"{job['background']}.png")
     question = Layer(load_rgba(job["question_png"])) if job.get("question_png") else None
     captions = [Layer(load_rgba(c["png"])) for c in job["captions"]]
-    starts = caption_starts([c["text"] for c in job["captions"]], quiet, pauses, speech_frames)
+    starts = caption_starts([c["text"] for c in job["captions"]], quiet, pauses, speech_frames,
+                            [c.get("line_end", False) for c in job["captions"]])
 
     out = Path(job["out_mp4"])
     out.parent.mkdir(parents=True, exist_ok=True)

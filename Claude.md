@@ -27,13 +27,16 @@ This is a one-day competition build. One simple flow that always works beats ext
 - The build machine is a different, stronger laptop. Working there does not prove it works here.
 
 ## The only user flow
-1. She types a question and her answer in a few words.
-2. She picks a delivery style: story / question / tip / softer / shorter.
-3. She sees the script, can edit it, and can ask for another version.
-4. She picks a background, then presses one big "Create video" button.
-5. She watches the preview and saves an MP4 or PNG to the desktop.
+1. She types the question (shown on screen) and everything she wants to say, in her own words.
+2. She records herself reading it (record button, or choose a file).
+3. She picks a background and a pose, then presses one big "Create video" button.
+4. She watches the preview and saves an MP4 or PNG to the desktop.
 
 Nothing is posted automatically. She always approves first.
+
+**The app never writes text for her** (decided 16 Dec, replacing the Gemini script step).
+Captions and the post use her typed words exactly. Nothing is sent to the internet.
+The Gemini, script-rule and offline-script sections below are no longer used.
 
 ## Tech
 - Python 3.12 in a virtual environment (`.venv`). Libraries are pinned in `requirements.txt`; install with `pip install -r requirements.txt`

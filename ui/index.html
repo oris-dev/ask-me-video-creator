@@ -12,7 +12,7 @@
   </header>
 
   <main>
-    <!-- Screen 1: question and answer -->
+    <!-- Screen 1: her question and her own words -->
     <section id="screen-ask" class="screen">
       <h2 data-i18n="ask_title"></h2>
       <label class="field">
@@ -20,47 +20,17 @@
         <input id="question" type="text" data-i18n-placeholder="question_placeholder">
       </label>
       <label class="field">
-        <span data-i18n="answer_label"></span>
-        <textarea id="answer" rows="3" data-i18n-placeholder="answer_placeholder"></textarea>
+        <span data-i18n="text_label"></span>
+        <textarea id="text" rows="7" data-i18n-placeholder="text_placeholder"></textarea>
       </label>
+      <p id="word-count" class="note"></p>
       <p class="note" data-i18n="privacy_note"></p>
-      <fieldset class="field">
-        <legend data-i18n="style_label"></legend>
-        <div id="styles" class="chips"></div>
-      </fieldset>
       <div class="actions">
-        <button id="btn-write" class="primary" data-i18n="write_button"></button>
+        <button id="btn-to-record" class="primary big" data-i18n="next"></button>
       </div>
     </section>
 
-    <!-- Screen 2: the script -->
-    <section id="screen-script" class="screen" hidden>
-      <h2 data-i18n="script_title"></h2>
-      <p id="script-note" class="note"></p>
-      <label class="field">
-        <span data-i18n="field_question"></span>
-        <textarea id="f-question" rows="1"></textarea>
-      </label>
-      <label class="field">
-        <span data-i18n="field_acknowledge"></span>
-        <textarea id="f-acknowledge" rows="2"></textarea>
-      </label>
-      <label class="field">
-        <span data-i18n="field_idea"></span>
-        <textarea id="f-idea" rows="3"></textarea>
-      </label>
-      <label class="field">
-        <span data-i18n="field_invitation"></span>
-        <textarea id="f-invitation" rows="2"></textarea>
-      </label>
-      <div class="actions">
-        <button id="btn-next" class="primary" data-i18n="next"></button>
-        <button id="btn-another" class="secondary" data-i18n="another_version"></button>
-        <button id="btn-back-ask" class="secondary" data-i18n="back"></button>
-      </div>
-    </section>
-
-    <!-- Screen 3: record her voice while reading the script -->
+    <!-- Screen 2: record her voice while reading her text -->
     <section id="screen-record" class="screen" hidden>
       <h2 data-i18n="record_title"></h2>
       <p class="note" data-i18n="voice_tip"></p>
@@ -73,7 +43,7 @@
       <audio id="voice-audio" controls hidden></audio>
       <div class="actions">
         <button id="btn-record-next" class="primary" data-i18n="next"></button>
-        <button id="btn-back-script2" class="secondary" data-i18n="back"></button>
+        <button id="btn-back-ask" class="secondary" data-i18n="back"></button>
       </div>
     </section>
 
@@ -87,13 +57,15 @@
       </div>
     </section>
 
-    <!-- Screen 4: background, preview, create -->
+    <!-- Screen 3: background, pose, preview, create -->
     <section id="screen-make" class="screen" hidden>
       <div class="make">
         <div class="make-side">
           <h2 data-i18n="make_title"></h2>
           <p class="label" data-i18n="background_label"></p>
           <div id="backgrounds" class="bg-list"></div>
+          <p class="label" data-i18n="pose_label"></p>
+          <div id="poses" class="bg-list"></div>
           <p class="label" data-i18n="view_label"></p>
           <div id="views" class="chips">
             <button type="button" class="chip" data-view="video" aria-pressed="true" data-i18n="view_video"></button>
@@ -107,7 +79,7 @@
           <div id="make-actions" class="actions column">
             <button id="btn-create" class="primary big" data-i18n="create_video"></button>
             <button id="btn-save-image" class="secondary" data-i18n="save_image"></button>
-            <button id="btn-back-script" class="secondary" data-i18n="back"></button>
+            <button id="btn-back-record" class="secondary" data-i18n="back"></button>
           </div>
         </div>
         <div class="preview-wrap">
@@ -115,7 +87,7 @@
         </div>
       </div>
     </section>
-    <!-- Screen 5: the finished video -->
+    <!-- Screen 4: the finished video -->
     <section id="screen-video" class="screen" hidden>
       <div class="make">
         <div class="make-side">

@@ -51,6 +51,13 @@ def free_path(folder, base, ext):
     return path
 
 
+def show_in_folder(path):
+    """Open File Explorer with the saved file selected, so she sees where it went."""
+    if sys.platform == "win32":
+        import subprocess
+        subprocess.Popen(["explorer", "/select,", str(path)])
+
+
 def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -163,6 +170,7 @@ class Api:
         safe = "".join(ch for ch in base_name if ch not in '<>:"/\\|?*').strip() or "video"
         path = free_path(desktop_dir(), safe, ".mp4")
         shutil.copyfile(VIDEO_FILE, path)
+        show_in_folder(path)
         return path.name
 
     def is_crisis(self, text):
@@ -207,6 +215,7 @@ class Api:
         safe = "".join(ch for ch in base_name if ch not in '<>:"/\\|?*').strip() or "post"
         path = free_path(desktop_dir(), safe, ".png")
         path.write_bytes(base64.b64decode(data_url[len(prefix):]))
+        show_in_folder(path)
         return path.name
 
     def get_image(self, name):

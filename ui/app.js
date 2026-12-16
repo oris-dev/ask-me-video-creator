@@ -207,8 +207,25 @@ async function askForScript(question, answer, previous) {
   }
 }
 
+let waitTimer = null;
+
+function showWaiting(on) {
+  const el = $("#waiting");
+  clearInterval(waitTimer);
+  el.hidden = !on;
+  if (!on) return;
+  const started = Date.now();
+  const tick = () => {
+    const secs = Math.floor((Date.now() - started) / 1000);
+    el.textContent = t("waiting").replace("{s}", String(secs));
+  };
+  tick();
+  waitTimer = setInterval(tick, 1000);
+}
+
 function setBusy(on) {
   busy = on;
+  showWaiting(on);
   for (const id of ["#btn-write", "#btn-another"]) {
     const btn = $(id);
     btn.disabled = on;

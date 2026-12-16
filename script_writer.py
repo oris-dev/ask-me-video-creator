@@ -80,6 +80,8 @@ class ScriptWriter:
         if not self.api_key:
             return self._offline_result(question, answer, style, "ai_off")
 
+        # One time limit for the whole script; after it she gets the offline script.
+        self._deadline = time.monotonic() + float(self.settings.get("total_seconds", 90))
         for model in self._models():
             try:
                 script, problems = self._ai_with_rewrites(model, question, answer, style, previous, user_text)
@@ -213,13 +215,21 @@ class ScriptWriter:
             try:
                 return self._call_once(model, user_text, temperature)
             except _BusyError:
+                if self._time_left() < pause + 10:
+                    raise QuotaError() from None
                 time.sleep(pause)
         try:
             return self._call_once(model, user_text, temperature)
         except _BusyError:
             raise QuotaError() from None
 
+    def _time_left(self):
+        return getattr(self, "_deadline", time.monotonic() + 3600) - time.monotonic()
+
     def _call_once(self, model, user_text, temperature):
+        timeout = min(float(self.settings["request_timeout_seconds"]), self._time_left())
+        if timeout < 5:
+            raise QuotaError()  # out of time: go to the backup or the offline script
         body = {
             "systemInstruction": {"parts": [{"text": self._system_text()}]},
             "contents": [{"role": "user", "parts": [{"text": user_text}]}],
@@ -249,7 +259,7 @@ class ScriptWriter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.settings["request_timeout_seconds"]) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             if err.code == 429:

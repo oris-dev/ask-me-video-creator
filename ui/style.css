@@ -246,3 +246,20 @@ button:disabled {
 }
 
 .toast[hidden] { display: none; }
+
+/* Shown while the script is being written, so she knows it is working */
+.waiting {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--support);
+  color: #fff;
+  padding: 14px 28px;
+  border-radius: 999px;
+  font-size: 20px;
+  font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
+}
+
+.waiting[hidden] { display: none; }

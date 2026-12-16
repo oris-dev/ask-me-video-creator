@@ -393,23 +393,36 @@ async function setVoiceInfo(info) {
 
 // --- video ---------------------------------------------------------------
 
-// One short phrase at a time: break after punctuation, or after five words,
-// and never leave a single word alone at the end.
+// One short phrase at a time, split where she naturally pauses: after
+// punctuation. A clause longer than MAX_CAPTION_WORDS is cut into even parts.
+const MAX_CAPTION_WORDS = 8;
+
 function splitPhrases(text) {
   const words = (text || "").split(/\s+/).filter(Boolean);
-  const out = [];
+  const clauses = [];
   let cur = [];
-  words.forEach((word, i) => {
+  for (const word of words) {
     cur.push(word);
-    const left = words.length - i - 1;
-    const stop = /[.?!,:;]$/.test(word);
-    if ((stop && cur.length >= 2) || cur.length >= 5) {
-      if (left === 1 && !/[.?!]$/.test(word)) return;
-      out.push(cur.join(" "));
+    if (/[.?!,:;]$/.test(word)) {
+      clauses.push(cur);
       cur = [];
     }
-  });
-  if (cur.length) out.push(cur.join(" "));
+  }
+  if (cur.length) clauses.push(cur);
+  // Join a one-word clause to its neighbor, so no caption is a lone word.
+  for (let i = clauses.length - 1; i > 0; i--) {
+    if (clauses[i].length === 1 || clauses[i - 1].length === 1) {
+      if (clauses[i - 1].length + clauses[i].length <= MAX_CAPTION_WORDS) {
+        clauses.splice(i - 1, 2, clauses[i - 1].concat(clauses[i]));
+      }
+    }
+  }
+  const out = [];
+  for (const clause of clauses) {
+    const parts = Math.ceil(clause.length / MAX_CAPTION_WORDS);
+    const size = Math.ceil(clause.length / parts);
+    for (let i = 0; i < clause.length; i += size) out.push(clause.slice(i, i + size).join(" "));
+  }
   return out;
 }
 
@@ -469,7 +482,7 @@ async function createVideo() {
       question_png: drawOverlay((ctx) => drawQuestion(ctx, s.question, W, 200, 76)),
       captions: phrases.map((p) => ({
         png: drawOverlay((ctx) => drawCaption(ctx, p)),
-        words: p.split(/\s+/).length,
+        text: p,
       })),
     };
     if (!(await window.pywebview.api.start_video(job))) throw new Error("not started");

@@ -24,7 +24,9 @@ W, H, FPS = 1080, 1920, 24
 TAIL_SECONDS = 0.7          # a calm moment after her last word
 MIN_PAUSE_SECONDS = 0.25    # a silence this long counts as a pause
 MIN_CAPTION_SECONDS = 0.9
-SNAP_SECONDS = 1.2          # move a caption change to a pause this close
+SKIP_COST = 1.0             # caption timing: cost of not matching a change to a pause
+SENTENCE_BONUS = 2.0        # prefer long pauses after a full sentence
+PHRASE_BONUS = 0.0
 BOUNCE_PX = 5
 BOUNCE_PERIOD = 2.6
 TALKING_SETS = {"tea": "tea", "idea": "idea"}  # pose -> set; anything else -> plain
@@ -93,20 +95,86 @@ def find_pauses(quiet):
     return pauses
 
 
-def caption_starts(word_counts, pauses, speech_end, n_frames):
-    """First frame of each caption: spread by words over the speech, then
-    moved to the nearest pause so captions change when she stops to breathe."""
-    total = sum(word_counts) or 1
-    resume_points = [end for _, end in pauses if 0 < end < speech_end]
-    starts, done = [0], 0
+def phrase_weight(text):
+    """Rough speaking time of a phrase: its letters, plus a little per word."""
+    letters = sum(ch.isalpha() for ch in text)
+    return letters + 1.5 * len(text.split())
+
+
+def caption_starts(phrases, quiet, pauses, speech_end):
+    """First frame of each caption.
+
+    1. Spread the phrases over her *speaking* time (pauses take no words),
+       weighted by letters, since Hebrew word length varies a lot.
+    2. Match the caption changes to her real pauses with one best overall fit
+       that keeps their order (dynamic programming), preferring longer pauses
+       after a full sentence.
+    3. Show each caption a moment before she starts it.
+    """
+    if len(phrases) <= 1:
+        return [0] * len(phrases)
+    voiced = np.cumsum(~quiet[:speech_end])            # speaking frames so far
+    total_voiced = max(1, int(voiced[-1]))
+    weights = [phrase_weight(p) for p in phrases]
+    total_w = sum(weights) or 1
+
+    # Where each boundary should fall, in speaking-time frames.
+    targets, done = [], 0.0
+    for w in weights[:-1]:
+        done += w
+        targets.append(total_voiced * done / total_w)
+
+    inner = [(a, b) for a, b in pauses if 0 < a and b < speech_end]
+    pause_pos = [int(voiced[a - 1]) for a, _ in inner]  # speaking time before the pause
+    pause_len = [(b - a) / FPS for a, b in inner]
+    sentence_end = [p.rstrip().endswith((".", "?", "!", ":")) for p in phrases[:-1]]
+
+    m, n = len(targets), len(inner)
+    skip_cost = SKIP_COST  # seconds of mismatch we accept before not using a pause
+
+    def cost(k, j):
+        dist = abs(pause_pos[j] - targets[k]) / FPS
+        bonus = (SENTENCE_BONUS if sentence_end[k] else PHRASE_BONUS) * min(pause_len[j], 1.5)
+        return dist - bonus
+
+    # best[k][j]: lowest cost for boundaries 0..k-1 using pauses 0..j-1
+    INF = float("inf")
+    best = [[INF] * (n + 1) for _ in range(m + 1)]
+    pick = [[None] * (n + 1) for _ in range(m + 1)]
+    for j in range(n + 1):
+        best[0][j] = 0.0
+    for k in range(1, m + 1):
+        for j in range(n + 1):
+            # boundary k-1 uses no pause
+            options = [(best[k - 1][j] + skip_cost, ("skip", j))]
+            if j > 0:
+                options.append((best[k][j - 1], ("pass", j - 1)))  # pause j-1 unused
+                options.append((best[k - 1][j - 1] + cost(k - 1, j - 1), ("use", j - 1)))
+            best[k][j], pick[k][j] = min(options, key=lambda o: o[0])
+
+    # Walk back to read the choice for every boundary.
+    chosen = [None] * m
+    k, j = m, n
+    while k > 0:
+        kind, prev = pick[k][j]
+        if kind == "pass":
+            j = prev
+        elif kind == "use":
+            chosen[k - 1] = prev
+            k, j = k - 1, prev
+        else:
+            k -= 1
+
+    lead = int(0.15 * FPS)
     min_gap = int(MIN_CAPTION_SECONDS * FPS)
-    for count in word_counts[:-1]:
-        done += count
-        target = int(speech_end * done / total)
-        near = [p for p in resume_points if abs(p - target) <= SNAP_SECONDS * FPS]
-        frame = min(near, key=lambda p: abs(p - target)) if near else target
+    starts = [0]
+    for k, target in enumerate(targets):
+        if chosen[k] is not None:
+            frame = inner[chosen[k]][1] - lead                 # just before she resumes
+        else:
+            frame = int(np.searchsorted(voiced, target))       # no pause near: use the estimate
         frame = max(frame, starts[-1] + min_gap)
-        starts.append(min(frame, n_frames - 1))
+        starts.append(min(frame, speech_end - 1))
     return starts
 
 
@@ -172,7 +240,7 @@ def load_rgb(path):
 
 def make_video(job, progress=lambda f: None, cancel: threading.Event = None):
     """job keys: assets (Path), background, pose, voice_wav, out_mp4,
-    question_png (bytes or None), captions [{png: bytes, words: int}]"""
+    question_png (bytes or None), captions [{png: bytes, text: str}]"""
     assets = Path(job["assets"])
     samples, rate = read_wav(job["voice_wav"])
     speech_frames = int(np.ceil(len(samples) / rate * FPS))
@@ -189,7 +257,7 @@ def make_video(job, progress=lambda f: None, cancel: threading.Event = None):
     background = load_rgb(assets / "backgrounds" / f"{job['background']}.png")
     question = Layer(load_rgba(job["question_png"])) if job.get("question_png") else None
     captions = [Layer(load_rgba(c["png"])) for c in job["captions"]]
-    starts = caption_starts([c["words"] for c in job["captions"]], pauses, speech_frames, n_frames)
+    starts = caption_starts([c["text"] for c in job["captions"]], quiet, pauses, speech_frames)
 
     out = Path(job["out_mp4"])
     out.parent.mkdir(parents=True, exist_ok=True)

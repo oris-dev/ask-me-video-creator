@@ -126,7 +126,7 @@ class Api:
             "voice_wav": VOICE_WAV,
             "out_mp4": VIDEO_FILE,
             "question_png": decode(job.get("question_png")),
-            "captions": [{"png": decode(c["png"]), "words": int(c["words"])} for c in job.get("captions", [])],
+            "captions": [{"png": decode(c["png"]), "text": str(c["text"])} for c in job.get("captions", [])],
         }
         self._cancel.clear()
         self._video = {"state": "running", "progress": 0.0, "seconds": 0.0}
